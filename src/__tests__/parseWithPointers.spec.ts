@@ -1096,4 +1096,149 @@ bar: false
       expect(parseWithPointers(`${value}`, { bigInt: true }).data).toEqual(BigInt(value));
     });
   });
+
+  describe('__proto__ key', () => {
+    it.each([{}, { preserveKeyOrder: true }])(
+      'defines __proto__ with an object value as an own property (%j)',
+      options => {
+        const { data, diagnostics } = parseWithPointers(
+          `"200":
+  description: ok
+__proto__:
+  description: x`,
+          options,
+        );
+
+        expect(diagnostics).toEqual([]);
+        expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+        expect(Object.prototype.hasOwnProperty.call(data, '__proto__')).toBe(true);
+        expect(Object.keys(data as object)).toEqual(['200', '__proto__']);
+        expect(Object.getOwnPropertyDescriptor(data, '__proto__')).toEqual({
+          value: { description: 'x' },
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      },
+    );
+
+    it.each([{}, { preserveKeyOrder: true }])(
+      'defines __proto__ with a null value as an own property (%j)',
+      options => {
+        const { data, diagnostics } = parseWithPointers('a: 1\n__proto__: null', options);
+
+        expect(diagnostics).toEqual([]);
+        expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+        expect(Object.prototype.hasOwnProperty.call(data, '__proto__')).toBe(true);
+        expect(Object.getOwnPropertyDescriptor(data, '__proto__')).toEqual({
+          value: null,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      },
+    );
+
+    it.each([{}, { preserveKeyOrder: true }])(
+      'defines __proto__ with a primitive value as an own property (%j)',
+      options => {
+        const { data, diagnostics } = parseWithPointers('a: 1\n__proto__: hello', options);
+
+        expect(diagnostics).toEqual([]);
+        expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+        expect(Object.prototype.hasOwnProperty.call(data, '__proto__')).toBe(true);
+        expect(Object.getOwnPropertyDescriptor(data, '__proto__')).toEqual({
+          value: 'hello',
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      },
+    );
+
+    it('handles duplicate __proto__ keys when preserveKeyOrder is enabled', () => {
+      const { data, diagnostics } = parseWithPointers(
+        `__proto__:
+  a: 1
+b: 2
+__proto__:
+  a: 2`,
+        { preserveKeyOrder: true, ignoreDuplicateKeys: false },
+      );
+
+      expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
+      expect(Object.prototype.hasOwnProperty.call(data, '__proto__')).toBe(true);
+      expect(Object.keys(data as object)).toEqual(['b', '__proto__']);
+      expect(Object.getOwnPropertyDescriptor(data, '__proto__')?.value).toEqual({ a: 2 });
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]).toMatchObject({
+        code: 'YAMLException',
+        message: 'duplicate key',
+        path: ['__proto__'],
+      });
+    });
+
+    it.each([{ mergeKeys: true }, { mergeKeys: true, preserveKeyOrder: true }])(
+      'preserves __proto__ as an own property through single merge keys (%j)',
+      options => {
+        const { data, diagnostics } = parseWithPointers(
+          `base: &base
+  __proto__:
+    description: x
+  fromBase: true
+target:
+  <<: *base
+  a: 1`,
+          options,
+        );
+
+        const target = (data as Record<string, unknown>).target;
+        expect(diagnostics).toEqual([]);
+        expect(Object.getPrototypeOf(target)).toBe(Object.prototype);
+        expect(Object.prototype.hasOwnProperty.call(target, '__proto__')).toBe(true);
+        expect(Object.getOwnPropertyDescriptor(target, '__proto__')).toEqual({
+          value: { description: 'x' },
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+        expect((target as Record<string, unknown>).fromBase).toBe(true);
+        expect((target as Record<string, unknown>).a).toBe(1);
+      },
+    );
+
+    it.each([{ mergeKeys: true }, { mergeKeys: true, preserveKeyOrder: true }])(
+      'preserves __proto__ as an own property through sequence merge keys (%j)',
+      options => {
+        const { data, diagnostics } = parseWithPointers(
+          `a: &a
+  __proto__:
+    description: fromA
+  onlyA: 1
+b: &b
+  __proto__:
+    description: fromB
+  onlyB: 2
+target:
+  <<: [*a, *b]
+  c: 3`,
+          options,
+        );
+
+        const target = (data as Record<string, unknown>).target;
+        expect(diagnostics).toEqual([]);
+        expect(Object.getPrototypeOf(target)).toBe(Object.prototype);
+        expect(Object.prototype.hasOwnProperty.call(target, '__proto__')).toBe(true);
+        expect(Object.getOwnPropertyDescriptor(target, '__proto__')).toEqual({
+          value: { description: 'fromA' },
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+        expect((target as Record<string, unknown>).onlyA).toBe(1);
+        expect((target as Record<string, unknown>).onlyB).toBe(2);
+        expect((target as Record<string, unknown>).c).toBe(3);
+      },
+    );
+  });
 });

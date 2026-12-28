@@ -132,9 +132,9 @@ const walkAST = (
           if (handleMergeKeys && key === SpecialMappingKeys.MergeKey) {
             const reduced = reduceMergeKeys(walkAST(ctx, mapping.value, mappingComments, options), preserveKeyOrder);
 
-            Object.assign(container, reduced);
+            assignProperties(container, reduced);
           } else {
-            container[key] = walkAST(ctx, mapping.value, mappingComments, options);
+            setProperty(container, key, walkAST(ctx, mapping.value, mappingComments, options));
 
             if (preserveKeyOrder) {
               pushKey(container, key);
@@ -269,7 +269,7 @@ const reduceMergeKeys = (items: unknown, preserveKeyOrder: boolean): object | nu
         ? (merged, item) => {
             const keys = Object.keys(item);
 
-            Object.assign(merged, item);
+            assignProperties(merged, item);
 
             for (let i = keys.length - 1; i >= 0; i--) {
               unshiftKey(merged, keys[i]);
@@ -277,7 +277,7 @@ const reduceMergeKeys = (items: unknown, preserveKeyOrder: boolean): object | nu
 
             return merged;
           }
-        : (merged, item) => Object.assign(merged, item),
+        : (merged, item) => assignProperties(merged, item),
       createMapContainer(preserveKeyOrder),
     );
 
@@ -287,12 +287,35 @@ const reduceMergeKeys = (items: unknown, preserveKeyOrder: boolean): object | nu
   return typeof items !== 'object' || items === null ? null : Object(items);
 };
 
+function setProperty(container: { [key in PropertyKey]: unknown }, key: string, value: unknown): void {
+  if (key === '__proto__') {
+    Object.defineProperty(container, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    container[key] = value;
+  }
+}
+
+function assignProperties<T extends { [key in PropertyKey]: unknown }>(target: T, source: unknown): T {
+  if (source !== null && typeof source === 'object') {
+    for (const key of Object.keys(source)) {
+      setProperty(target, key, (source as Record<string, unknown>)[key]);
+    }
+  }
+
+  return target;
+}
+
 function createMapContainer(preserveKeyOrder: boolean): { [key in PropertyKey]: unknown } {
   return preserveKeyOrder ? createOrderedObject({}) : {};
 }
 
 function deleteKey(container: Dictionary<unknown>, key: string) {
-  if (!(key in container)) return;
+  if (!Object.prototype.hasOwnProperty.call(container, key)) return;
   const order = getOrder(container)!;
   const index = order.indexOf(key);
   if (index !== -1) {
